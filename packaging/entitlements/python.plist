@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The bundled Python (Resources/runtime/bin/python3.12) that runs tokenvoiced, under the hardened
+     runtime. scripts/release_check.py fails the release if the signed entitlements differ from this
+     list; add one only with the reason the release showed it is needed. -->
+<plist version="1.0"><dict>
+</dict></plist>

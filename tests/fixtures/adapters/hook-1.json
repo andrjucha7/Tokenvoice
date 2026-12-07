@@ -1,0 +1,32 @@
+{
+  "adapter": "hook/1",
+  "recorded_from": "hooks/claude_hook.py at 302043f (no version header)",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/session/s1/prompt",
+      "adapter": null,
+      "body": {}
+    },
+    {
+      "method": "POST",
+      "path": "/session/s1/reply",
+      "adapter": null,
+      "body": {
+        "text": "Done. Tests pass."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/session/s1/reply",
+      "adapter": null,
+      "body": {
+        "text": "Done.",
+        "meta": {
+          "cwd": "/srv/app",
+          "harness": "claude"
+        }
+      }
+    }
+  ]
+}

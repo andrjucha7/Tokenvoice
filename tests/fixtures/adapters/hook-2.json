@@ -1,0 +1,38 @@
+{
+ "adapter": "hook/2",
+ "recorded_from": "hooks/tokenvoice_hook.py at 159d150 --harness claude (wrapped, local and remote)",
+ "requests": [
+  {
+   "method": "POST",
+   "path": "/session/s1/prompt",
+   "adapter": "hook/2",
+   "body": {}
+  },
+  {
+   "method": "POST",
+   "path": "/session/s1/reply",
+   "adapter": "hook/2",
+   "body": {
+    "text": "Done. Tests pass."
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/session/s1/prompt",
+   "adapter": "hook/2",
+   "body": {}
+  },
+  {
+   "method": "POST",
+   "path": "/session/s1/reply",
+   "adapter": "hook/2",
+   "body": {
+    "text": "Done. Tests pass.",
+    "meta": {
+     "cwd": "/srv/app",
+     "harness": "claude"
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,58 @@
+{
+  "voice": true,
+  "speed": 1.25,
+  "volume": 70,
+  "focused": "s1",
+  "now_playing": {
+    "reply_id": "r2",
+    "session_id": "s1",
+    "playing": true,
+    "position_s": 3.5,
+    "buffered_s": 9.0,
+    "done": false,
+    "finished": false,
+    "sentence": "Second reply, first sentence.",
+    "error": "voice not loaded"
+  },
+  "armed": "r1",
+  "pause_on_leave": false,
+  "config_problems": ["playback.pause_on_leave must be true or false"],
+  "config": {"pause_on_leave": false, "voices": {"en": "jane", "de": "anna", "es": "jane", "fr": "jane"}, "max_mb": 20, "idle_days": 7},
+  "catalog": {"languages": [{"code": "en", "name": "English", "size_bytes": 253788160, "required": true}, {"code": "de", "name": "German", "size_bytes": 253789106, "required": false}, {"code": "es", "name": "Spanish", "size_bytes": 253789750, "required": false}, {"code": "fr", "name": "French", "size_bytes": 253789543, "required": false}], "voices": [{"id": "jane", "name": "Sarah", "gender": "female"}, {"id": "michael", "name": "David", "gender": "male"}], "acknowledgements": "Speech synthesis: Pocket TTS by Kyutai. Model weights CC BY 4.0, code MIT.\nVoices Sarah, David: speakers of the CSTR VCTK Corpus, CC BY 4.0.", "storage": {"max_mb": {"min": 5, "max": 1000, "choices": [5, 10, 20, 50, 100, 200, 500, 1000]}, "idle_days": {"min": 1, "max": 365, "choices": [1, 3, 7, 14, 30, 90, 365]}}},
+  "synth": {"en": "ready", "de": "not loaded", "es": "not loaded", "fr": "not loaded"},
+  "hosts": ["switela"],
+  "adapters": [{"harness": "claude", "adapter": "hook", "version": 1, "update_needed": true, "host": "local"}],
+  "models": {"state": "failed", "ready": false, "done_bytes": 170000000, "total_bytes": 507577266, "error": "english/model.safetensors: network is unreachable", "languages": {"en": {"state": "failed", "done_bytes": 120000000, "total_bytes": 253788160, "error": "english/model.safetensors: network is unreachable"}, "de": {"state": "failed", "done_bytes": 50000000, "total_bytes": 253789106, "error": "german/tokenizer.json: network is unreachable"}}},
+  "revoking": [{"id": "s2", "label": "TV · Codex · Terminal", "until": 1700000205.5}],
+  "sessions": [
+    {
+      "id": "s1",
+      "label": "PA · main · Claude · Pane",
+      "path": "/x",
+      "live": true,
+      "focused": true,
+      "pending": "r1",
+      "muted": false,
+      "voice_id": "michael",
+      "replies": [
+        {"id": "r1", "title": "First", "created": 1700000000.5, "lang": "en"},
+        {"id": "r2", "title": "Second", "created": 1700000100, "lang": "de"}
+      ]
+    }
+  ],
+  "dismissed": [
+    {
+      "id": "s2",
+      "label": "Zürich-notes · Codex",
+      "path": "/Users/me/Zürich-notes",
+      "live": false,
+      "focused": false,
+      "pending": "r3",
+      "muted": false,
+      "voice_id": "michael",
+      "replies": [
+        {"id": "r3", "title": "Café opening hours", "created": 1700000200, "lang": "de"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+<!-- TokenVoice mark for light backgrounds (fourth petal black). Logo.swift drawMark(dark: false). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="TokenVoice">
+  <g transform="translate(50 50) scale(.88) translate(-50 -50)" fill="none" stroke-width="6.5" stroke-linejoin="round">
+    <path d="M50 50 C30 50 18 40 18 18 C40 18 50 30 50 50 Z" stroke="#1A89F8"/>
+    <path d="M50 50 C30 50 18 40 18 18 C40 18 50 30 50 50 Z" stroke="#1A89F8" transform="rotate(90 50 50)"/>
+    <path d="M50 50 C37.85 50 28.65 46.31 23.3 38.47 C19.85 33.41 18 26.63 18 18 C40 18 50 30 50 50 Z" stroke="#1A89F8" transform="rotate(180 50 50)"/>
+    <path d="M50 50 C39.4 50 31.04 47.2 25.54 41.28 C23.53 39.12 22.31 36.99 20.77 34.48 C19.14 31.82 18.96 29.19 18.81 27.91 C18.61 26.24 19.43 23.35 21.45 21.58 C23.68 20.2 24.08 19.82 26.32 19.78 C27.46 19.76 28.47 19.72 28.47 19.72 C28.47 19.72 31.67 19.91 33.56 20.68 C44.77 25.26 50 35.54 50 50 Z" stroke="#000" transform="rotate(270 50 50)"/>
+  </g>
+</svg>

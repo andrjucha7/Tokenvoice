@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The app's Info.plist. scripts/build_app.sh fills in __VERSION__ from pyproject.toml.
+     The Sparkle keys (SU…) are the release's (S14). The dev build turns SUEnableAutomaticChecks
+     off; scripts/release.sh turns it back on and the release check compares them with this file. -->
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>io.tokenvoice.TokenVoice</string>
+  <key>CFBundleName</key><string>TokenVoice</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleExecutable</key><string>TokenVoice</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+  <key>CFBundleVersion</key><string>__VERSION__</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>TokenVoice switches to the terminal tab of the reply you click.</string>
+  <!-- Sparkle 2: the appcast of the latest GitHub release, checked once a day without asking
+       first. D24: no system profile, so the check sends nothing but the request itself. -->
+  <key>SUFeedURL</key><string>https://github.com/andrjucha7/TokenVoice/releases/latest/download/appcast.xml</string>
+  <key>SUPublicEDKey</key><string>AuavFBrDUxdJKl8JyzRgQf6QckbekX/Ulgg9TBQBFEA=</string>
+  <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUScheduledCheckInterval</key><integer>86400</integer>
+  <key>SUEnableSystemProfiling</key><false/>
+</dict></plist>

@@ -1,0 +1,16 @@
+{
+  "changed": [
+    {"what": "2 hook entries", "file": "/Users/me/.claude/settings.json"},
+    {"what": "copied", "file": "/Users/me/.pi/agent/extensions/tokenvoice.ts"}
+  ],
+  "skipped": [
+    {"file": "/Users/me/.codex/hooks.json", "why": "not valid JSON; left it alone"}
+  ],
+  "items": [
+    {"item": "claude", "state": "installed", "detected": true, "version": "hook/3", "detail": ""},
+    {"item": "codex", "state": "missing", "detected": false, "version": "hook/3", "detail": ""},
+    {"item": "pi", "state": "update needed", "detected": true, "version": "pi/1", "detail": "pi/2 is bundled"},
+    {"item": "aliases", "state": "edited", "detected": true, "version": "x/0", "detail": "the alias block was changed by hand"},
+    {"item": "path", "state": "missing", "detected": true, "version": "x/0", "detail": ""}
+  ]
+}

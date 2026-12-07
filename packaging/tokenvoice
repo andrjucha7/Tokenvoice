@@ -1,0 +1,10 @@
+#!/bin/sh
+# The `tokenvoice` command of the release (S13). It lives at Contents/Resources/runtime/bin/tokenvoice,
+# next to the bundled Python, and `tokenvoice install` links ~/.local/bin/tokenvoice to it.
+# It runs the CLI the way Supervisor.swift runs tokenvoiced: the bundled Python, the bundled code only.
+here="$(/usr/bin/dirname "$(/bin/realpath "$0")")"
+res="$(/usr/bin/dirname "$(/usr/bin/dirname "$here")")"
+export PYTHONPATH="$res/python" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1
+unset PYTHONHOME
+# python3, the path Supervisor uses; the hooks record runtime/bin/python3 either way (hook_python).
+exec "$here/python3" -m tokenvoice.cli "$@"

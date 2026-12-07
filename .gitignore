@@ -1,0 +1,15 @@
+.venv
+.venv.icloud-evicted/
+__pycache__/
+*.pyc
+.pytest_cache/
+.build/
+dist/
+*.app/
+
+# spike S6 probe output (local only)
+spikes/s6_out/
+
+# A dev-only file the removed license code (S10, gone in S32) wrote; delete it if you still have it, never commit it
+src/tokenvoice/_dev_keys.py
+.DS_Store
