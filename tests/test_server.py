@@ -197,12 +197,12 @@ def test_state_reports_each_harness_adapter_version(srv):
     req(srv, "POST", "/session", {"id": "a", "harness": "codex"})
     req(srv, "POST", "/session", {"id": "b", "harness": "claude"})
     req(srv, "POST", "/session", {"id": "c", "harness": "pi"})
-    assert req(srv, "POST", "/session/a/reply", {"text": "Hi."}, adapter="hook/3")[0] == 200
+    assert req(srv, "POST", "/session/a/reply", {"text": "Hi."}, adapter="hook/4")[0] == 200
     assert req(srv, "POST", "/session/b/prompt", {})[0] == 200  # claude_hook.py sends no header
     assert req(srv, "POST", "/session/c/prompt", {}, adapter="pi/2")[0] == 200
     assert adapters(srv) == [
         {"harness": "claude", "adapter": "hook", "version": 1, "update_needed": True, "host": "local"},
-        {"harness": "codex", "adapter": "hook", "version": 3, "update_needed": False, "host": "local"},
+        {"harness": "codex", "adapter": "hook", "version": 4, "update_needed": False, "host": "local"},
         {"harness": "pi", "adapter": "pi", "version": 2, "update_needed": False, "host": "local"},
     ]
 
@@ -210,8 +210,8 @@ def test_state_reports_each_harness_adapter_version(srv):
 def test_the_last_version_seen_wins(srv):
     req(srv, "POST", "/session", {"id": "b", "harness": "claude"})
     req(srv, "POST", "/session/b/prompt", {})
-    req(srv, "POST", "/session/b/reply", {"text": "Hi."}, adapter="hook/3")
-    assert adapters(srv) == [{"harness": "claude", "adapter": "hook", "version": 3, "update_needed": False, "host": "local"}]
+    req(srv, "POST", "/session/b/reply", {"text": "Hi."}, adapter="hook/4")
+    assert adapters(srv) == [{"harness": "claude", "adapter": "hook", "version": 4, "update_needed": False, "host": "local"}]
 
 
 @pytest.mark.parametrize("header", ["hook", "hook/x", "/2", "hook/2/3", "h" * 300 + "/2"])
@@ -225,7 +225,7 @@ def test_a_newer_or_unknown_adapter_needs_no_update(srv):
     req(srv, "POST", "/session", {"id": "a", "harness": "aider"})
     req(srv, "POST", "/session/a/prompt", {}, adapter="aider/1")
     req(srv, "POST", "/session", {"id": "b", "harness": "claude"})
-    req(srv, "POST", "/session/b/prompt", {}, adapter="hook/3")
+    req(srv, "POST", "/session/b/prompt", {}, adapter="hook/4")
     assert [(a["harness"], a["update_needed"]) for a in adapters(srv)] == [("aider", False), ("claude", False)]
 
 
@@ -438,6 +438,14 @@ def test_install_and_uninstall_routes_do_what_the_cli_does(world):
     assert not ig.pi_path.exists() and ig.hook_copy.exists()
 
 
+def test_install_route_reports_rc(world):
+    # S26: the Done page names the file to `source` when setup just added the aliases.
+    httpd = world["httpd"]
+    assert req(httpd, "POST", "/integrations/install", {"items": ["claude"]})[1]["rc"] is None
+    code, res = req(httpd, "POST", "/integrations/install", {"items": ["aliases"]})
+    assert code == 200 and res["rc"] == "~/.zshrc"
+
+
 @pytest.mark.parametrize("body", [{}, {"items": []}, {"items": "claude"}, {"items": [1]}, {"items": ["vim"]}])
 def test_install_needs_known_items(world, body):
     assert req(world["httpd"], "POST", "/integrations/install", body)[0] == 400
@@ -627,3 +635,103 @@ def test_a_reply_in_a_session_that_is_not_current_is_held_not_refused(srv):
     req(srv, "POST", "/session/a/focus", {"focused": True})
     res = req(srv, "POST", "/session/b/reply", {"text": "A reply from the other session, long enough to speak."})[1]
     assert res["held"] is True and "reason" not in res
+
+
+# ---------- S27: POST /unwrapped tells the panel why a session stays silent ----------
+
+def unwrapped(httpd):
+    return req(httpd, "GET", "/state")[1]["unwrapped"]
+
+
+def hint(httpd, harness="claude", where="terminal"):
+    return req(httpd, "POST", "/unwrapped", {"harness": harness, "where": where})
+
+
+def test_state_has_no_unwrapped_session_at_first(world):
+    assert unwrapped(world["httpd"]) is None
+
+
+def test_an_unwrapped_terminal_session_without_aliases_says_no_aliases(world):
+    httpd = world["httpd"]
+    assert hint(httpd) == (200, {"ok": True})
+    u = unwrapped(httpd)
+    assert {k: u[k] for k in ("harness", "where", "cause", "rc")} == \
+        {"harness": "claude", "where": "terminal", "cause": "no-aliases", "rc": "~/.zshrc"}
+    assert isinstance(u["at"], (int, float))
+
+
+def test_with_the_aliases_in_place_the_cause_is_an_old_window(world):
+    httpd = world["httpd"]
+    req(httpd, "POST", "/integrations/install", {"items": ["aliases"]})
+    hint(httpd, "codex")
+    assert unwrapped(httpd)["cause"] == "old-window"
+
+
+def test_an_outdated_alias_block_says_aliases_outdated(world):
+    httpd, home = world["httpd"], world["home"]
+    req(httpd, "POST", "/integrations/install", {"items": ["aliases"]})
+    rc = home / ".zshrc"
+    rc.write_text(rc.read_text().replace("alias codex=", "alias codexx="))
+    hint(httpd)
+    assert unwrapped(httpd)["cause"] == "aliases-outdated"
+
+
+def test_an_editor_extension_says_ide_whatever_the_aliases(world):
+    httpd = world["httpd"]
+    req(httpd, "POST", "/integrations/install", {"items": ["aliases"]})
+    hint(httpd, "claude", "ide")
+    assert unwrapped(httpd)["cause"] == "ide"
+
+
+def test_a_wrapped_session_of_that_harness_clears_the_hint(world):
+    httpd = world["httpd"]
+    hint(httpd, "claude")
+    req(httpd, "POST", "/session", {"id": "a", "harness": "codex"})
+    assert unwrapped(httpd) is not None  # another harness: still unexplained
+    req(httpd, "POST", "/session", {"id": "b", "harness": "claude"})
+    assert unwrapped(httpd) is None
+
+
+def test_the_cause_follows_the_aliases_as_they_are_now(world):
+    # Worked out on each /state read: an install or uninstall from the command line, which
+    # tokenvoiced doesn't see, changes the hint as well as one through the app.
+    httpd, ig = world["httpd"], world["ig"]
+    hint(httpd)
+    assert unwrapped(httpd)["cause"] == "no-aliases"
+    ig.install(["aliases"])  # `tokenvoice install`
+    assert unwrapped(httpd)["cause"] == "old-window"
+    rc = world["home"] / ".zshrc"
+    rc.write_text(rc.read_text().replace("alias claude=", "alias claudex="))  # edited by hand
+    assert unwrapped(httpd)["cause"] == "aliases-outdated"
+    ig.uninstall(["aliases"])
+    assert unwrapped(httpd)["cause"] == "no-aliases"
+
+
+@pytest.mark.parametrize("path", ["/integrations/install", "/integrations/uninstall"])
+def test_an_install_through_the_app_keeps_the_hint(world, path):
+    # The window the session ran in hasn't changed: only the cause it shows may.
+    httpd = world["httpd"]
+    hint(httpd)
+    req(httpd, "POST", path, {"items": ["aliases"]})
+    assert unwrapped(httpd)["harness"] == "claude"
+
+
+@pytest.mark.parametrize("body", [{}, {"harness": "pi", "where": "terminal"}, {"harness": "claude", "where": "desktop"},
+                                  {"harness": "claude"}, {"harness": 3, "where": "ide"}])
+def test_unwrapped_needs_a_known_harness_and_place(world, body):
+    assert req(world["httpd"], "POST", "/unwrapped", body)[0] == 400
+    assert unwrapped(world["httpd"]) is None
+
+
+def test_unwrapped_is_post_only_and_absent_without_integrations(world, srv):
+    assert req(world["httpd"], "GET", "/unwrapped")[0] == 405
+    assert hint(srv)[0] == 404
+    assert req(srv, "GET", "/state")[1]["unwrapped"] is None
+
+
+def test_an_old_window_names_the_file_the_aliases_are_in(world):
+    httpd = world["httpd"]
+    req(httpd, "POST", "/integrations/install", {"items": ["aliases"]})  # into ~/.zshrc
+    world["ig"].shell = "/bin/bash"  # the login shell changed since
+    hint(httpd)
+    assert {k: unwrapped(httpd)[k] for k in ("cause", "rc")} == {"cause": "old-window", "rc": "~/.zshrc"}

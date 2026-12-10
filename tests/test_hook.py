@@ -128,7 +128,7 @@ def test_every_request_carries_the_adapter_version(tokenvoiced, tmp_path, harnes
     env = base_env(tmp_path, tokenvoiced.server_address[1])
     run_hook({"hook_event_name": "UserPromptSubmit"}, env, harness)
     run_hook({"hook_event_name": "Stop", "last_assistant_message": "Done."}, env, harness)
-    assert Fake.adapters == ["hook/3", "hook/3"]
+    assert Fake.adapters == ["hook/4", "hook/4"]
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
@@ -246,7 +246,7 @@ def test_claude_desktop_speaks_under_its_own_session_id(tokenvoiced, tmp_path, e
     r = both_events(env, "claude", cwd=str(tmp_path))
     assert r.returncode == 0 and r.stdout == ""
     assert Fake.seen == desktop_requests(CLAUDE_APP, "claude", str(tmp_path))
-    assert Fake.adapters == ["hook/3", "hook/3"]
+    assert Fake.adapters == ["hook/4", "hook/4"]
 
 
 @pytest.mark.parametrize("originator", ["codex_work_desktop", "Codex Desktop"])
@@ -266,17 +266,79 @@ def test_desktop_meta_carries_the_branch(tokenvoiced, tmp_path):
     assert [body["meta"]["branch"] for _, _, body in Fake.seen] == ["main", "main"]
 
 
+def spoken(seen):
+    return [path for path, _, _ in seen if path.startswith("/session/")]
+
+
 @pytest.mark.parametrize("entrypoint", [None, "cli", "sdk-py", "claude-vscode"])
-def test_an_unwrapped_claude_stays_silent(tokenvoiced, tmp_path, entrypoint):
+def test_an_unwrapped_claude_never_speaks(tokenvoiced, tmp_path, entrypoint):
     r = both_events(desktop_env(tmp_path, tokenvoiced.server_address[1], entrypoint), "claude", cwd=str(tmp_path))
-    assert r.returncode == 0 and Fake.seen == []
+    assert r.returncode == 0 and r.stdout == "" and spoken(Fake.seen) == []
 
 
 @pytest.mark.parametrize("originator", ["codex-tui", "codex_exec", "codex_vscode", None, 7])
-def test_an_unwrapped_codex_stays_silent(tokenvoiced, tmp_path, originator):
+def test_an_unwrapped_codex_never_speaks(tokenvoiced, tmp_path, originator):
     env = desktop_env(tmp_path, tokenvoiced.server_address[1])
     r = both_events(env, "codex", cwd=str(tmp_path), transcript_path=rollout(tmp_path, originator))
-    assert r.returncode == 0 and Fake.seen == []
+    assert r.returncode == 0 and r.stdout == "" and spoken(Fake.seen) == []
+
+
+# ---------- S27: an unwrapped prompt says so, without its text ----------
+
+@pytest.mark.parametrize("entrypoint, where", [(None, "terminal"), ("cli", "terminal"),
+                                               ("claude-vscode", "ide"), ("claude-jetbrains", "ide")])
+def test_an_unwrapped_claude_prompt_posts_unwrapped(tokenvoiced, tmp_path, entrypoint, where):
+    both_events(desktop_env(tmp_path, tokenvoiced.server_address[1], entrypoint), "claude", cwd=str(tmp_path))
+    assert Fake.seen == [("/unwrapped", "Bearer tok", {"harness": "claude", "where": where})]
+    assert Fake.adapters == ["hook/4"]
+
+
+@pytest.mark.parametrize("originator, where", [("codex-tui", "terminal"), ("codex_cli_rs", "terminal"),
+                                               ("codex_vscode", "ide")])
+def test_an_unwrapped_codex_prompt_posts_unwrapped(tokenvoiced, tmp_path, originator, where):
+    env = desktop_env(tmp_path, tokenvoiced.server_address[1])
+    both_events(env, "codex", cwd=str(tmp_path), transcript_path=rollout(tmp_path, originator))
+    assert Fake.seen == [("/unwrapped", "Bearer tok", {"harness": "codex", "where": where})]
+
+
+def test_an_unwrapped_prompt_without_a_session_id_still_posts_unwrapped(tokenvoiced, tmp_path):
+    run_hook({"hook_event_name": "UserPromptSubmit", "prompt": "hi"},
+             desktop_env(tmp_path, tokenvoiced.server_address[1]), "claude")
+    assert Fake.seen == [("/unwrapped", "Bearer tok", {"harness": "claude", "where": "terminal"})]
+
+
+@pytest.mark.parametrize("entrypoint", ["sdk-py", "sdk-ts", "local-agent"])
+def test_the_sdk_posts_nothing(tokenvoiced, tmp_path, entrypoint):
+    both_events(desktop_env(tmp_path, tokenvoiced.server_address[1], entrypoint), "claude", cwd=str(tmp_path))
+    assert Fake.seen == []
+
+
+@pytest.mark.parametrize("originator", ["codex_exec", None, 7])
+def test_codex_exec_or_an_unknown_originator_posts_nothing(tokenvoiced, tmp_path, originator):
+    env = desktop_env(tmp_path, tokenvoiced.server_address[1])
+    both_events(env, "codex", cwd=str(tmp_path), transcript_path=rollout(tmp_path, originator))
+    assert Fake.seen == []
+
+
+def test_a_wrapped_prompt_does_not_post_unwrapped(tokenvoiced, tmp_path):
+    run_hook({"hook_event_name": "UserPromptSubmit", "prompt": "hi"}, base_env(tmp_path, tokenvoiced.server_address[1]))
+    assert [path for path, _, _ in Fake.seen] == ["/session/s1/prompt"]
+
+
+def test_off_macos_an_unwrapped_prompt_posts_nothing(monkeypatch):
+    # A remote host's hook has no Mac to show the hint on (and its token can't post it).
+    posted = []
+    monkeypatch.setattr(hook, "_post", lambda path, body: posted.append(path))
+    monkeypatch.delenv("TOKENVOICE_SESSION", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)
+    monkeypatch.setattr(hook.sys, "stdin", __import__("io").StringIO('{"hook_event_name": "UserPromptSubmit"}'))
+    monkeypatch.setattr(hook.sys, "platform", "linux")
+    hook.main(["--harness", "claude"])
+    assert posted == []
+    monkeypatch.setattr(hook.sys, "stdin", __import__("io").StringIO('{"hook_event_name": "UserPromptSubmit"}'))
+    monkeypatch.setattr(hook.sys, "platform", "darwin")
+    hook.main(["--harness", "claude"])
+    assert posted == ["/unwrapped"]
 
 
 @pytest.mark.parametrize("path", [None, "/nope/rollout.jsonl", "junk"])

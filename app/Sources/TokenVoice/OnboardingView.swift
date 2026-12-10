@@ -211,11 +211,41 @@ struct OnboardingView: View {
         VStack(spacing: 14) {
             Tile(icon: "checkmark", positive: true, size: 54)
             Text("You're set").font(.system(size: 27, weight: .medium)).tracking(-1)
-            Text(o.modelsPresent ? "Start claude or codex in a terminal. Replies are read when they arrive."
-                                 : "Start claude or codex in a terminal. Replies are read once the voices are downloaded (Settings…).")
+            Text(o.doneMessage)
                 .font(.system(size: 12)).foregroundStyle(p.muted).multilineTextAlignment(.center)
+            if let command = o.sourceCommand { SourceNote(command: command) }
             if o.codexInstalled { CodexTrustNote() }
         }
+    }
+}
+
+/// A Terminal window open before setup lacks the aliases until it reads the rc file again (S26).
+struct SourceNote: View {
+    @Environment(\.gw) var p
+    let command: String
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("In a window that was already open, run:")
+                .font(.system(size: 11)).foregroundStyle(p.muted)
+            HStack(spacing: 8) {
+                Text(command).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                Spacer(minLength: 8)
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                    copied = true
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.borderless)
+                .help("Copy \(command)")
+            }
+        }
+        .frame(maxWidth: 340, alignment: .leading)
+        .glassPanel(14)
     }
 }
 

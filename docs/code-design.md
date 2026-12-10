@@ -161,7 +161,8 @@ Two quanta from `architecture/quanta.md` have code here: **Q1 capture adapters**
 | `POST /models/download` | `{langs?}`, plus the required languages always (`[]` fetches just those; 400 for a language not in the catalog) | onboarding's Voices page, Integrations' Retry (S8a), the Voices section's Download (S20) |
 | `POST /models/remove` | `{lang}` (400 unknown, 409 for a required language, a running download or a failed delete); a reply playing in that language stops where it is (S24) | the Voices section's Remove (S20) |
 | `POST /speak/test` · `GET /speak/test` | – | onboarding's Listen page: play the test sentence (409 while its language isn't downloaded) and read its timeline (404 while it isn't loaded) (S8b) |
-| `GET /state` | – | app (0.5 s while the panel is open, otherwise 2 s), `tokenvoice status`. Now also includes the voices, config problems, integration status and the dismissed sessions (`dismissed`, S17). No plan, voice session or `locked` since S31, and no `account` since S32 (D24) |
+| `GET /state` | – | app (0.5 s while the panel is open, otherwise 2 s), `tokenvoice status`. Now also includes the voices, config problems, integration status, the dismissed sessions (`dismissed`, S17) and the last unwrapped session (`unwrapped` `{harness, where, cause, rc, at}` or null, S27). No plan, voice session or `locked` since S31, and no `account` since S32 (D24) |
+| `POST /unwrapped` | `{harness, where}` (`claude`/`codex`, `terminal`/`ide`; 400 otherwise) | the hook, for a prompt outside `tokenvoice run` (S27). tokenvoiced keeps the latest `{harness, where, at}` in memory and works out `cause` and `rc` on each `GET /state` from the aliases as they are then (`ide`, `no-aliases`, `aliases-outdated`, `old-window`; the names are in `app/Fixtures/unwrapped-causes.json`), so an install from the command line or a hand edit changes it too. A wrapped `POST /session` for that harness clears it. A host token can't post it |
 | `GET /health` | – | supervisor |
 
 ### `daemon`: wiring (built, extended)
@@ -179,7 +180,7 @@ Two quanta from `architecture/quanta.md` have code here: **Q1 capture adapters**
 - **One stdlib hook script for Claude Code and Codex (D18):** `hooks/tokenvoice_hook.py --harness claude|codex`. Both send `Stop` with `last_assistant_message`, and the prompt hook sends a prompt.
   - It sends `X-TokenVoice-Adapter: hook/<version>`, always exits 0 within 1 s, and prints nothing.
   - **Session id:** `TOKENVOICE_SESSION` when it runs under the wrapper. Otherwise it uses the hook's `session_id` when the caller is a desktop app, and sends `meta.app` set to the app's bundle id on the prompt and the reply (spike S6): Claude desktop sets `CLAUDE_CODE_ENTRYPOINT=claude-desktop` (`com.anthropic.claudefordesktop`); for Codex Desktop the rollout's first line at `transcript_path` has an `originator` containing `desktop` (`com.openai.codex`).
-  - An unwrapped terminal session still sends nothing (`scope.md`).
+  - An unwrapped terminal or IDE session never speaks. On macOS its `UserPromptSubmit` posts `/unwrapped` with `{harness, where}` and no text, so the app can say why (S27). `where` is `terminal` (Claude's `CLAUDE_CODE_ENTRYPOINT` is `cli` or unset; Codex's originator is `codex-tui` or `codex_cli_rs`) or `ide` (an entry point or originator naming vscode, jetbrains or an IDE). The SDK, `codex exec`, a Stop and a non-macOS host send nothing.
 - **Pi:** `integrations/pi/tokenvoice.ts` as today, plus the version header.
 - **Test seam:** run the script with fixture payloads and a fake or hanging tokenvoiced (fitness #5, #10).
 

@@ -37,6 +37,16 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 900, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
+        .onAppear(perform: openShellIntegrations)
+        .onChange(of: model.showShellIntegrations) { openShellIntegrations() }
+    }
+
+    /// A hint's "Open Integrations" (S27): the shell rows, where the aliases are installed or updated.
+    func openShellIntegrations() {
+        guard model.showShellIntegrations else { return }
+        model.showShellIntegrations = false
+        section = .integrations
+        filter = "Shell"
     }
 
     /// The heading scrolls with the page, except in Sessions, where it and the search field stay put.

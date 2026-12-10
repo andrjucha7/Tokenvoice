@@ -37,9 +37,11 @@ public struct SpeakState: Decodable, Equatable {
     /// Dismissed sessions, kept out of `sessions` until their next reply (S17 lists them). Absent: none.
     public var dismissed: [Session] { dismissedList ?? [] }
     private var dismissedList: [Session]?
+    /// The last session that ran outside `tokenvoice run`, for the hint (S27). Nil: none, or an older tokenvoiced.
+    public var unwrapped: Unwrapped?
 
     private enum CodingKeys: String, CodingKey {
-        case voice, speed, volume, focused, nowPlaying, armed, sessions, models, config, catalog
+        case voice, speed, volume, focused, nowPlaying, armed, sessions, models, config, catalog, unwrapped
         case registeredHosts = "hosts"
         case seenAdapters = "adapters"
         case problems = "configProblems"

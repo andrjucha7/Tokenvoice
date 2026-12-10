@@ -23,6 +23,7 @@
   "hosts": ["switela"],
   "adapters": [{"harness": "claude", "adapter": "hook", "version": 1, "update_needed": true, "host": "local"}],
   "models": {"state": "failed", "ready": false, "done_bytes": 170000000, "total_bytes": 507577266, "error": "english/model.safetensors: network is unreachable", "languages": {"en": {"state": "failed", "done_bytes": 120000000, "total_bytes": 253788160, "error": "english/model.safetensors: network is unreachable"}, "de": {"state": "failed", "done_bytes": 50000000, "total_bytes": 253789106, "error": "german/tokenizer.json: network is unreachable"}}},
+  "unwrapped": {"harness": "claude", "where": "terminal", "cause": "old-window", "rc": "~/.zshrc", "at": 1700000300.0},
   "revoking": [{"id": "s2", "label": "TV · Codex · Terminal", "until": 1700000205.5}],
   "sessions": [
     {

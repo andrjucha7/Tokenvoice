@@ -16,6 +16,9 @@ final class Model: ObservableObject {
     }
     /// Sessions showing all their replies; compact again once the panel closes (`mvp.md` §5).
     @Published private(set) var expanded: Set<String> = []
+    /// Settings is to open on Integrations, Shell filter: a hint's "Open Integrations" (S27).
+    @Published var showShellIntegrations = false
+    var showSettings: () -> Void = {}
     /// The onboarding or Settings window is open (download progress, test sentence): poll fast too.
     /// Poll at once when setup comes on screen; window events repeat the same value often.
     var setupVisible = false { didSet { if setupVisible && !oldValue { refresh() } } }
@@ -36,6 +39,11 @@ final class Model: ObservableObject {
         if let problem { return problem }
         guard reachable, let state else { return "tokenvoiced not running" }
         return state.summary
+    }
+
+    func openShellIntegrations() {
+        showShellIntegrations = true
+        showSettings()
     }
 
     func startPolling() {

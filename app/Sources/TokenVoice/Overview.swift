@@ -40,6 +40,7 @@ struct OverviewView: View {
 
         @ViewBuilder var content: some View {
             ForEach(model.notes, id: \.self) { WarnLine(text: $0) }
+            UnwrappedHintCard(model: model)
             if let e = model.downloadError { WarnLine(text: e) }
             if let problem = model.problem {
                 NotRunning(title: "Can't read tokenvoiced", text: problem)

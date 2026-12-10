@@ -2,7 +2,8 @@
 
 Each case is a list of requests an adapter made, replayed through a real tokenvoiced:
 - the previous versions, recorded once into `tests/fixtures/adapters/` (no version header);
-- the current hook in Claude and Codex mode, wrapped and in desktop mode (S6), and the current
+- the current hook in Claude and Codex mode, wrapped and in desktop mode (S6), unwrapped in a
+  terminal (S27), and the current
   Pi extension, recorded live by running them against a capturing server, so a payload change
   shows up here at once.
 
@@ -45,7 +46,7 @@ def _capture():
 
     class H(BaseHTTPRequestHandler):
         def do_POST(self):
-            if not self.path.startswith("/session/"):  # another local process probing the port
+            if not self.path.startswith(("/session/", "/unwrapped")):  # another local process probing the port
                 self.send_error(404)
                 return
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -148,6 +149,7 @@ def replay(httpd, harness, requests, register=True):
 CASES = {
     "claude_hook.py (hook/1)": ("claude", lambda tmp: fixture("hook-1.json"), True),
     "tokenvoice_hook.py (hook/2)": ("claude", lambda tmp: fixture("hook-2.json"), True),
+    "tokenvoice_hook.py (hook/3)": ("claude", lambda tmp: fixture("hook-3.json"), True),
     "pi extension (pi/1)": ("pi", lambda tmp: fixture("pi-1.json"), True),
     "tokenvoice_hook.py --harness claude": ("claude", lambda tmp: record_hook("claude", tmp), False),
     "tokenvoice_hook.py --harness codex": ("codex", lambda tmp: record_hook("codex", tmp), False),
@@ -195,3 +197,46 @@ def test_each_current_adapter_sends_the_version_tokenvoiced_calls_current(tmp_pa
         pytest.skip("bun not installed")
     adapter = HARNESS_ADAPTER[harness]
     assert {r["adapter"] for r in record(tmp_path)} == {f"{adapter}/{CURRENT_ADAPTERS[adapter]}"}
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the hook reports an unwrapped session only on macOS")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_tokenvoiced_accepts_the_unwrapped_report_of_the_current_hook(tmp_path, harness):
+    # S27: outside `tokenvoice run`, the hook's prompt posts /unwrapped; tokenvoiced must take it.
+    from tokenvoice import integrations
+    from tokenvoice.integrations import Bundle, Integrations
+
+    httpd, seen = _capture()
+    (tmp_path / "token").write_text(KEY)
+    rollout = tmp_path / "rollout.jsonl"
+    rollout.write_text(json.dumps({"type": "session_meta", "payload": {"originator": "codex-tui"}}) + "\n")
+    env = {**os.environ, "TOKENVOICE_HOME": str(tmp_path), "TOKENVOICE_PORT": str(httpd.server_address[1])}
+    for name in ("TOKENVOICE_SESSION", "TOKENVOICE_HOST", "CLAUDE_CODE_ENTRYPOINT"):
+        env.pop(name, None)
+    payload = {"hook_event_name": "UserPromptSubmit", "prompt": "run the tests", "session_id": SID,
+               "transcript_path": str(rollout)}
+    try:
+        subprocess.run([sys.executable, str(HOOK), "--harness", harness],
+                       input=json.dumps(payload), text=True, env=env, timeout=5, check=True)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    [r] = seen
+    assert r["path"] == "/unwrapped" and r["body"] == {"harness": harness, "where": "terminal"}
+
+    home = tmp_path / "home"
+    home.mkdir()
+    cli = tmp_path / "bin" / "tokenvoice"
+    cli.parent.mkdir()
+    cli.write_text("#!/bin/sh\n")
+    ig = Integrations(home, tmp_path / "data", Bundle(integrations.HOOK, integrations.PI_EXTENSION, cli, Path(sys.executable)),
+                      shell="/bin/zsh", path_env="/usr/bin")
+    conductor = Conductor(Player(ToneSynth(), ManualOut()), Store(tmp_path), SettingsFile(tmp_path))
+    real = make_server(conductor, KEY, 0, integrations=ig)
+    threading.Thread(target=real.serve_forever, daemon=True).start()
+    try:
+        assert send(real, r["method"], r["path"], json.dumps(r["body"]).encode(), r["adapter"])[0] == 200
+        assert send(real, "GET", "/state", None)[1]["unwrapped"]["harness"] == harness
+    finally:
+        real.shutdown()
+        real.server_close()

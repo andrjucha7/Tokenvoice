@@ -9,7 +9,8 @@ from pathlib import Path
 from tokenvoice.conductor import Dismiss, Focus, Revoke
 from tokenvoice.hosts import Hosts
 from tokenvoice.models import Downloader, Models
-from tokenvoice.server import AdapterVersions, route
+from tokenvoice.integrations import display
+from tokenvoice.server import AdapterVersions, Unwrapped, route
 from test_conductor import World
 
 FIXTURE = Path(__file__).resolve().parents[1] / "app" / "Fixtures" / "state.json"
@@ -71,7 +72,21 @@ def test_real_state_matches_fixture(tmp_path):
     from test_models import catalog
 
     downloader = Downloader(Models(tmp_path / "models", catalog=catalog()[0]))
-    st = route(w.c, "GET", "/state", {}, 0, hosts=hosts, adapters=seen, downloader=downloader)
+    class Ig:  # the aliases are in place: the session ran in a window opened before them
+        home = tmp_path
+        rc_path = tmp_path / ".zshrc"
+
+        def aliases(self):
+            return "installed", self.rc_path
+
+        def shown(self, path):
+            return display(path, self.home)
+
+    unwrapped = Unwrapped()
+    unwrapped.saw("claude", "terminal", 0)
+    st = route(w.c, "GET", "/state", {}, 0, hosts=hosts, adapters=seen, downloader=downloader,
+               integrations=Ig(), unwrapped=unwrapped)
+    assert st["unwrapped"]["rc"] == "~/.zshrc"
     assert st["models"] and st["adapters"] and st["now_playing"]["sentence"] is not None and st["sessions"][0]["replies"] and st["revoking"]
     assert st["dismissed"][0]["replies"]
     assert diff(json.loads(json.dumps(st)), json.loads(FIXTURE.read_text())) == []
@@ -127,3 +142,25 @@ def test_real_integration_answers_match_fixture(tmp_path):
     assert removed["skipped"]  # the edited Pi copy is left alone
     assert diff(json.loads(json.dumps(removed)), sample, "uninstall") == []
     assert {i["state"] for i in sample["items"]} <= {"installed", "missing", "update needed", "edited"}
+
+
+CAUSES = FIXTURE.parent / "unwrapped-causes.json"
+
+
+def test_tokenvoiced_reports_exactly_the_unwrapped_causes_the_app_knows(tmp_path):
+    # S27: the app shows nothing for a cause it doesn't know, so a renamed or new cause would hide
+    # the hint without a word. TokenVoiceChecks gives every cause in the same file a hint.
+    seen = set()
+    for where in Unwrapped.PLACES:
+        for state in ("installed", "missing", "update needed", "edited"):
+            class Ig:
+                def aliases(self, state=state):
+                    return state, tmp_path / ".zshrc"
+
+                def shown(self, path):
+                    return display(path, tmp_path)
+
+            u = Unwrapped()
+            u.saw("claude", where, 0)
+            seen.add(u.state(Ig())["cause"])
+    assert seen == set(json.loads(CAUSES.read_text()))

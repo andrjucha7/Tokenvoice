@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         shortcuts.start()
         model.notes = shortcuts.notes
+        model.showSettings = { [weak self] in self?.showSettings() }
         model.startPolling()
         let watcher = FrontmostWatcher(client: client)
         watcher.start()

@@ -6,6 +6,7 @@
   "skipped": [
     {"file": "/Users/me/.codex/hooks.json", "why": "not valid JSON; left it alone"}
   ],
+  "rc": "~/.zshrc",
   "items": [
     {"item": "claude", "state": "installed", "detected": true, "version": "hook/3", "detail": ""},
     {"item": "codex", "state": "missing", "detected": false, "version": "hook/3", "detail": ""},

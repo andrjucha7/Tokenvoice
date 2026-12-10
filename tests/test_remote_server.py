@@ -110,7 +110,7 @@ def test_a_running_server_sees_a_forget_from_another_process(tmp_path):
     ("POST", "/session/r1/focus"), ("POST", "/voice"), ("POST", "/mute"), ("POST", "/speed"),
     ("POST", "/volume"), ("POST", "/open/abc"),
     ("GET", "/integrations"), ("POST", "/integrations/install"), ("POST", "/integrations/uninstall"),
-    ("POST", "/models/download"),
+    ("POST", "/models/download"), ("POST", "/unwrapped"),
 ])
 def test_host_token_is_refused_outside_prompt_and_reply(env, method, path):
     open_remote_session(env["httpd"])
@@ -204,12 +204,12 @@ def test_an_old_hook_on_a_host_does_not_hide_the_macs_current_one(env):
     httpd = env["httpd"]
     assert req(httpd, "POST", "/session", {"id": "mac", "harness": "claude"})[0] == 200
     r = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}/session/mac/prompt", data=b"{}",
-                               method="POST", headers={"Authorization": f"Bearer {TOKEN}", "X-TokenVoice-Adapter": "hook/3"})
+                               method="POST", headers={"Authorization": f"Bearer {TOKEN}", "X-TokenVoice-Adapter": "hook/4"})
     urllib.request.urlopen(r, timeout=2).close()
     open_remote_session(httpd)
     assert remote_post(httpd, "/session/r1/reply", env["host"]) == 200  # an old hook sends no header
     adapters = req(httpd, "GET", "/state")[1]["adapters"]
     assert adapters == [
-        {"harness": "claude", "adapter": "hook", "version": 3, "update_needed": False, "host": "local"},
+        {"harness": "claude", "adapter": "hook", "version": 4, "update_needed": False, "host": "local"},
         {"harness": "claude", "adapter": "hook", "version": 1, "update_needed": True, "host": "switela"},
     ]

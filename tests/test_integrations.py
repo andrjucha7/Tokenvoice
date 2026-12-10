@@ -531,7 +531,7 @@ def test_status_flags_an_older_copy_as_update_needed(env):
     home, data, cli, make = env
     ig = make()
     ig.install()
-    age(ig.hook_copy, 'VERSION = "hook/3"', 'VERSION = "hook/2"')
+    age(ig.hook_copy, 'VERSION = "hook/4"', 'VERSION = "hook/2"')
     age(home / ".pi/agent/extensions/tokenvoice.ts", 'const VERSION = "pi/2"', 'const VERSION = "pi/1"')
     st = states(ig)
     assert st["claude"] == st["codex"] == st["pi"] == "update needed"
@@ -557,7 +557,7 @@ def test_refresh_recopies_only_older_copies_and_leaves_settings_alone(env):
     home, data, cli, make = env
     ig = make()
     ig.install()
-    age(ig.hook_copy, 'VERSION = "hook/3"', 'VERSION = "hook/2"')
+    age(ig.hook_copy, 'VERSION = "hook/4"', 'VERSION = "hook/2"')
     before_home = snapshot(home)
     report = ig.refresh()
     assert [p for _, p in report.changed] == [ig.hook_copy]
@@ -582,7 +582,7 @@ def test_refresh_never_downgrades_or_recreates(env):
     home, data, cli, make = env
     ig = make()
     ig.install()
-    age(ig.hook_copy, 'VERSION = "hook/3"', 'VERSION = "hook/9"')
+    age(ig.hook_copy, 'VERSION = "hook/4"', 'VERSION = "hook/9"')
     (home / ".pi/agent/extensions/tokenvoice.ts").unlink()
     assert ig.refresh().changed == []
     assert 'VERSION = "hook/9"' in ig.hook_copy.read_text()
@@ -596,7 +596,7 @@ def test_refresh_reports_a_bundled_adapter_it_cannot_find(env, tmp_path):
     gone = Bundle(hook=tmp_path / "nowhere" / "tokenvoice_hook.py", pi_extension=integrations.PI_EXTENSION, cli=cli,
                   python=PYTHON)
     ig = make(bundle=gone)
-    age(ig.hook_copy, 'VERSION = "hook/3"', 'VERSION = "hook/1"')
+    age(ig.hook_copy, 'VERSION = "hook/4"', 'VERSION = "hook/1"')
     report = ig.refresh()
     assert report.changed == []
     assert [p for p, _ in report.skipped] == [ig.hook_copy]
@@ -721,3 +721,17 @@ def test_an_alias_block_from_before_the_path_line_needs_an_update(env):
     assert (status.state, status.detail) == ("update needed", "the alias block doesn't put ~/.local/bin on the PATH")
     ig.install(["aliases"])
     assert states(ig)["aliases"] == "installed" and integrations.ON_PATH in rc.read_text()
+
+
+def test_an_alias_block_without_a_detected_harness_needs_an_update(env):
+    # S27: Codex installed after the aliases has no alias, so `codex` runs outside `tokenvoice run`.
+    home, _, _, make = env
+    (home / ".codex").rename(home / "codex-aside")
+    ig = make()
+    ig.install(["aliases"])
+    assert states(ig)["aliases"] == "installed"
+    (home / "codex-aside").rename(home / ".codex")
+    status = next(s for s in ig.status() if s.item == "aliases")
+    assert (status.state, status.detail) == ("update needed", "the alias block has no alias for codex")
+    ig.install(["aliases"])
+    assert states(ig)["aliases"] == "installed"

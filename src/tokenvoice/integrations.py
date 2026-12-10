@@ -204,6 +204,10 @@ def _hook_commands(settings: dict):
                 yield from (str(h.get("command") or "") for h in entry["hooks"] if isinstance(h, dict))
 
 
+def _alias(harness: str) -> str:
+    return f"alias {harness}='tokenvoice run {harness}'\n"
+
+
 def _split_block(lines: list[str]) -> tuple[list[str], list[str]] | None:
     """The lines before and after our block, or None if there is none. The block is the last
     start line before the first end line after it, so a lone start line the user left above
@@ -243,6 +247,16 @@ class Integrations:
     @property
     def rc_path(self) -> Path:
         return self.home / (".bashrc" if Path(self.shell).name == "bash" else ".zshrc")
+
+    def aliases(self) -> tuple[str, Path]:
+        """The aliases' state, as `status()` has it, and the file their block is in (from the
+        manifest; without one, where it would go). One manifest read, for the S27 hint."""
+        try:
+            entries = self._load_manifest()
+        except IntegrationError:
+            return "edited", self.rc_path
+        rc = next((Path(e["file"]) for e in entries if e.get("kind") == "block"), self.rc_path)
+        return self._item_status("aliases", entries).state, rc
 
     @property
     def link_path(self) -> Path:
@@ -387,7 +401,7 @@ class Integrations:
         raw = _read(path)
         lines = (raw or "").splitlines(keepends=True)
         block = [BLOCK_START + "\n", "# Added by `tokenvoice install`; `tokenvoice uninstall` removes it.\n",
-                 ON_PATH, *(f"alias {h}='tokenvoice run {h}'\n" for h in self.detect()), BLOCK_END + "\n"]
+                 ON_PATH, *(_alias(h) for h in self.detect()), BLOCK_END + "\n"]
         before, after = _split_block(lines) or (
             lines + (["\n"] if lines and not lines[-1].endswith("\n") else []), [])
         new, outside = before + block + after, before + after
@@ -456,17 +470,22 @@ class Integrations:
             return ItemStatus(item, "update needed", detected, version, f"{self.shown(copy)} is older than this release")
         if any(e["kind"] == "hooks" and e.get("commands") != [self.command(item)] for e in own):
             return ItemStatus(item, "update needed", detected, version, "the hooks run on another Python")
-        if any(e["kind"] == "block" and not self._block_has_path(Path(e["file"])) for e in own):
-            return ItemStatus(item, "update needed", detected, version,
-                              "the alias block doesn't put ~/.local/bin on the PATH")
+        for e in own:
+            if e["kind"] == "block" and (why := self._block_outdated(Path(e["file"]))):
+                return ItemStatus(item, "update needed", detected, version, why)
         return ItemStatus(item, "installed", detected, version)
 
-    @staticmethod
-    def _block_has_path(path: Path) -> bool:
-        # Blocks from before S13 call `tokenvoice` without the ON_PATH line.
+    def _block_outdated(self, path: Path) -> str | None:
+        """Why the alias block needs rewriting, or None."""
         lines = (_read(path) or "").splitlines(keepends=True)
         split = _split_block(lines)
-        return split is not None and ON_PATH in lines[len(split[0]):len(lines) - len(split[1])]
+        block = lines[len(split[0]):len(lines) - len(split[1])] if split else []
+        if ON_PATH not in block:  # blocks from before S13 call `tokenvoice` without it
+            return "the alias block doesn't put ~/.local/bin on the PATH"
+        # A harness installed after the block runs outside `tokenvoice run` (S27).
+        if missing := [h for h in self.detect() if _alias(h) not in block]:
+            return f"the alias block has no alias for {', '.join(missing)}"
+        return None
 
     def _entry_in_place(self, entry: dict, path: Path) -> bool:
         kind = entry["kind"]

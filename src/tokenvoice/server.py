@@ -48,7 +48,7 @@ def _turn_post(method: str, path: str) -> tuple[str, str] | None:
 _ADAPTER = re.compile(r"^([a-z][a-z0-9-]{0,31})/([0-9]{1,6})$")  # X-TokenVoice-Adapter: hook/2
 
 # The adapter version each one ships (D5). Raise it with the adapter's own VERSION.
-CURRENT_ADAPTERS = {"hook": 3, "pi": 2}
+CURRENT_ADAPTERS = {"hook": 4, "pi": 2}
 HARNESS_ADAPTER = {"claude": "hook", "codex": "hook", "pi": "pi"}  # who sent a request without the header
 _OPEN = re.compile(r"^/open/([A-Za-z0-9]+)$")
 
@@ -88,15 +88,58 @@ class AdapterVersions:
                 for (h, host), (name, v) in seen]
 
 
+class Unwrapped:
+    """The last Claude Code or Codex session that ran outside `tokenvoice run`, and why (S27).
+
+    In memory: the hook reports one on each prompt, and a wrapped session of that harness clears it.
+    The cause is worked out on each read, from the aliases as they are then, so an install from the
+    command line or a hand edit of the rc file changes it too. The panel turns the cause into its hint."""
+
+    HARNESSES = ("claude", "codex")
+    PLACES = ("terminal", "ide")
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._last: dict | None = None
+
+    def saw(self, harness: str, where: str, now: float) -> None:
+        with self._lock:
+            self._last = {"harness": harness, "where": where, "at": now}
+
+    def clear(self, harness: str) -> None:
+        with self._lock:
+            if self._last is not None and self._last["harness"] == harness:
+                self._last = None
+
+    def state(self, ig) -> dict | None:
+        with self._lock:
+            last = dict(self._last) if self._last else None
+        if last is None:
+            return None
+        state, rc = ig.aliases()  # file reads, outside the lock
+        cause = "ide" if last["where"] == "ide" else {  # an editor extension: no alias reaches it
+            "missing": "no-aliases", "installed": "old-window"}.get(state, "aliases-outdated")
+        return last | {"cause": cause, "rc": ig.shown(rc)}
+
+
 def route(conductor: Conductor, method: str, path: str, body: dict, now: float, hosts=None, adapters=None,
-          downloader=None, integrations=None) -> dict:
+          downloader=None, integrations=None, unwrapped=None) -> dict:
     """Turns one request into one conductor call. Raises HttpError."""
     if method == "GET" and path == "/state":
         state = conductor.state()
         state["hosts"] = hosts.names() if hosts is not None else []
         state["adapters"] = adapters.state() if adapters is not None else []
         state["models"] = downloader.state() if downloader is not None else None
+        state["unwrapped"] = unwrapped.state(integrations) if unwrapped is not None and integrations is not None else None
         return state
+    if path == "/unwrapped" and integrations is not None and unwrapped is not None:
+        if method != "POST":
+            raise HttpError(405, "method not allowed")
+        harness, where = body.get("harness"), body.get("where")
+        if harness not in Unwrapped.HARNESSES or where not in Unwrapped.PLACES:
+            raise HttpError(400, "harness must be claude or codex, where terminal or ide")
+        unwrapped.saw(harness, where, now)
+        return {"ok": True}
     if path == "/models/download" and downloader is not None:
         if method != "POST":
             raise HttpError(405, "method not allowed")
@@ -144,6 +187,8 @@ def route(conductor: Conductor, method: str, path: str, body: dict, now: float, 
     if method == "POST" and path == "/session":
         sid = _need(body, "id")
         meta = {k: v for k, v in body.items() if k != "id"}
+        if unwrapped is not None and isinstance(meta.get("harness"), str):  # it runs wrapped now
+            unwrapped.clear(meta["harness"])
         return conductor.handle(SessionStarted(sid, meta), now)
     if method == "POST" and path == "/command":
         try:
@@ -210,9 +255,13 @@ def route(conductor: Conductor, method: str, path: str, body: dict, now: float, 
 _INTEGRATIONS = threading.Lock()  # one install or uninstall at a time
 
 
-def _report_json(report) -> dict:
+def _report_json(report, home) -> dict:
+    from .integrations import display
+
+    # `rc`: the shell file the alias block went into, for the Done page's `source` line (S26).
     return {"changed": [{"what": what, "file": str(p)} for what, p in report.changed],
-            "skipped": [{"file": str(p), "why": why} for p, why in report.skipped]}
+            "skipped": [{"file": str(p), "why": why} for p, why in report.skipped],
+            "rc": display(report.rc, home) if report.rc else None}
 
 
 def _integrations(ig, method: str, path: str, body: dict) -> dict:
@@ -239,7 +288,7 @@ def _integrations(ig, method: str, path: str, body: dict) -> dict:
             raise HttpError(400, str(exc)) from exc
         except IntegrationError as exc:
             raise HttpError(409, str(exc)) from exc
-        return {**_report_json(report), "items": [s.to_json() for s in ig.status()]}
+        return {**_report_json(report, ig.home), "items": [s.to_json() for s in ig.status()]}
 
 
 class HostGate:
@@ -301,6 +350,7 @@ def make_server(conductor: Conductor, token: str, port: int, hosts=None, clock=t
     expected = f"Bearer {token}".encode()
     gate = HostGate()
     adapters = AdapterVersions()
+    unwrapped = Unwrapped()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "tokenvoiced"
@@ -331,7 +381,8 @@ def make_server(conductor: Conductor, token: str, port: int, hosts=None, clock=t
                 if host:
                     res = gate.route(conductor, host, self.command, path, body, clock())
                 else:
-                    res = route(conductor, self.command, path, body, clock(), hosts, adapters, downloader, integrations)
+                    res = route(conductor, self.command, path, body, clock(), hosts, adapters, downloader, integrations,
+                                unwrapped=unwrapped)
                 self._note_adapter(path, host)
                 self._send(200, res)
             except HttpError as exc:

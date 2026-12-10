@@ -14,6 +14,7 @@ struct SessionsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            UnwrappedHintCard(model: model)
             if let state = model.state {
                 let shown = SessionSearch.filter(state.sessions, query: query)
                 let dismissed = SessionSearch.filter(state.dismissed, query: query)

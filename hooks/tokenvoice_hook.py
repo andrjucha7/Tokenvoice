@@ -13,7 +13,8 @@ Standalone stdlib script, so it runs under any python3 (3.8+) without the projec
 It acts inside a `tokenvoice run` session (TOKENVOICE_SESSION set), and in desktop mode
 inside Claude desktop's Code tab or Codex Desktop (spike S6): there the payload's
 `session_id` names the session, and every request carries `meta` so the first one
-registers it. An unwrapped terminal session stays silent. It always exits 0,
+registers it. An unwrapped terminal or IDE session never speaks: its prompt posts `/unwrapped`
+with the harness and where it runs, no text, so the app can say why (S27). It always exits 0,
 prints nothing, and gives up on tokenvoiced after 0.5 s, so it can never block or break the
 agent. The POST goes over a plain socket: urllib.request alone takes ~0.25 s to import on a
 busy Mac, a quarter of the hook's 1 s budget (fitness #5, #10).
@@ -26,12 +27,14 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "hook/3"  # bump when a payload changes; tokenvoiced flags older copies (D5, D6)
+VERSION = "hook/4"  # bump when a payload changes; tokenvoiced flags older copies (D5, D6)
 HARNESSES = ("claude", "codex")
 TIMEOUT_S = 0.5
 TAIL_BYTES = 2_000_000
 CLAUDE_DESKTOP = ("claude-desktop", "claude-desktop-3p")  # CLAUDE_CODE_ENTRYPOINT in the Code tab
 APPS = {"claude": "com.anthropic.claudefordesktop", "codex": "com.openai.codex"}
+CODEX_TERMINAL = ("codex-tui", "codex_cli_rs")  # the rollout's originator for the Codex CLI
+IDES = ("vscode", "jetbrains", "ide")  # in an entry point or originator: an editor extension
 SESSION_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
 
 
@@ -73,13 +76,22 @@ def _codex_originator(path):
     return originator if isinstance(originator, str) else None
 
 
-def desktop_app(payload, harness):
-    """The bundle id of the desktop app this hook runs in, or None outside one."""
+def where(payload, harness):
+    """Where the agent runs outside `tokenvoice run`: "desktop", "terminal", "ide", or None
+    (the SDK, `codex exec`, an unreadable rollout)."""
     if harness == "claude":
-        on_desktop = os.environ.get("CLAUDE_CODE_ENTRYPOINT") in CLAUDE_DESKTOP
+        name = os.environ.get("CLAUDE_CODE_ENTRYPOINT") or "cli"
+        if name in CLAUDE_DESKTOP:
+            return "desktop"
+        if name == "cli":
+            return "terminal"
     else:
-        on_desktop = "desktop" in (_codex_originator(payload.get("transcript_path")) or "").lower()
-    return APPS[harness] if on_desktop else None
+        name = _codex_originator(payload.get("transcript_path")) or ""
+        if "desktop" in name.lower():
+            return "desktop"
+        if name in CODEX_TERMINAL:
+            return "terminal"
+    return "ide" if any(k in name.lower() for k in IDES) else None
 
 
 def desktop_session(payload):
@@ -179,20 +191,25 @@ def main(argv):
         return
     if not isinstance(payload, dict):
         return
+    event = payload.get("hook_event_name")
     sid = os.environ.get("TOKENVOICE_SESSION")
     app = None
     if not sid:  # not wrapped: speak only for a desktop app, and say so on every request
-        sid = desktop_session(payload)  # the cheap check first: desktop_app may read the rollout
-        app = desktop_app(payload, harness) if sid else None
-        if not app:
+        sid = desktop_session(payload)  # the cheap checks first: where() may read the rollout
+        # Only on macOS: a remote host has no app to show the hint (and its token can't post it).
+        hint = event == "UserPromptSubmit" and sys.platform == "darwin"
+        place = where(payload, harness) if sid or hint else None
+        if not (place == "desktop" and sid):
+            if hint and place in ("terminal", "ide"):
+                _post("/unwrapped", {"harness": harness, "where": place})
             return
+        app = APPS[harness]
 
     def meta():  # built only for a request that carries it: the branch costs a git call
         if app:
             return {"app": app, **project_meta(payload, harness), "live": True}
         return project_meta(payload, harness) if os.environ.get("TOKENVOICE_HOST") else None
 
-    event = payload.get("hook_event_name")
     if event == "UserPromptSubmit":
         # A desktop prompt carries meta, so the first prompt of a new Code tab registers it.
         _post("/session/%s/prompt" % sid, {"meta": meta()} if app else {})

@@ -81,11 +81,14 @@ public struct IntegrationsReport: Decodable, Equatable {
     public var changed: [Change]
     public var skipped: [Skip]
     public var items: [IntegrationItem]
+    /// The shell file the alias block went into ("~/.zshrc"), when the aliases were installed (S26).
+    public var rc: String?
 
-    public init(changed: [Change] = [], skipped: [Skip] = [], items: [IntegrationItem]) {
+    public init(changed: [Change] = [], skipped: [Skip] = [], items: [IntegrationItem], rc: String? = nil) {
         self.changed = changed
         self.skipped = skipped
         self.items = items
+        self.rc = rc
     }
 
     /// A file tokenvoiced left alone, as one line, nil when everything was written.
@@ -187,13 +190,14 @@ extension DaemonClient: SetupClient {
 
 extension IntegrationsReport {
     /// `GET /integrations` answers only `items`.
-    private enum CodingKeys: String, CodingKey { case changed, skipped, items }
+    private enum CodingKeys: String, CodingKey { case changed, skipped, items, rc }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         changed = try c.decodeIfPresent([Change].self, forKey: .changed) ?? []
         skipped = try c.decodeIfPresent([Skip].self, forKey: .skipped) ?? []
         items = try c.decode([IntegrationItem].self, forKey: .items)
+        rc = try c.decodeIfPresent(String.self, forKey: .rc)
     }
 }
 
@@ -237,6 +241,8 @@ public struct Onboarding: Equatable {
     public private(set) var error: String?
     /// The test sentence was played at least once.
     public private(set) var played = false
+    /// The rc file setup just wrote the aliases to: Terminal windows already open lack them (S26).
+    public private(set) var shellRC: String?
     /// `/state` polls are numbered when sent; those before this one predate the last download step.
     private var freshPoll = 0
 
@@ -325,7 +331,21 @@ public struct Onboarding: Equatable {
         if case .download = running { return true }
         return false
     }
-    public var codexInstalled: Bool { items.first { $0.item == "codex" }?.state == .installed }
+    func isInstalled(_ id: String) -> Bool { items.first { $0.item == id }?.state == .installed }
+    public var codexInstalled: Bool { isInstalled("codex") }
+
+    /// What the Done page says. After setup added the aliases, a window that was already open
+    /// has no `tokenvoice` command, so it asks for a new one.
+    public var doneMessage: String {
+        let start = shellRC != nil ? "Open a new Terminal window and start claude or codex there."
+                                   : "Start claude or codex in a terminal."
+        return start + (modelsPresent ? " Replies are read when they arrive."
+                                      : " Replies are read once the voices are downloaded (Settings…).")
+    }
+    /// What a Terminal window open before setup runs to get the aliases.
+    public var sourceCommand: String? { shellRC.map(Onboarding.sourceCommand) }
+    /// The one way a window open before the aliases picks them up; the S27 hint offers it too.
+    public static func sourceCommand(_ rc: String) -> String { "source " + rc }
 
     /// "Next" on the current page: either the page that follows, or the step to send first.
     /// `confirm` sends nothing: the window asks first, and only `next(confirmed: true)` goes ahead.
@@ -412,6 +432,9 @@ public struct Onboarding: Equatable {
         running = nil
         if let report {
             items = IntegrationItem.sorted(report.items)
+            if let rc = report.rc { shellRC = rc }
+            // Removed again after Back: there is nothing to source.
+            if !isInstalled("aliases") { shellRC = nil }
         }
         let problem = error ?? report?.problem
         if let problem { self.error = problem; return }

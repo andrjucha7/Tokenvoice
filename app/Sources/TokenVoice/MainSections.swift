@@ -288,6 +288,7 @@ struct GeneralSection: View {
     }
 
     @AppStorage(WindowAppearance.key) var appearance: WindowAppearance = .system
+    @AppStorage(UnwrappedHintCard.enabledKey) var unwrappedHint = true
 
     var look: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -312,6 +313,11 @@ struct GeneralSection: View {
                 GlassSwitch(isOn: prefs.pauseOnLeave, off: p.line, edge: false, enabled: prefs.config != nil) {
                     prefs.write("playback", "pause_on_leave", .bool(!prefs.pauseOnLeave))
                 }
+            }
+            Row {
+                labelled("Tell me when a session can't be read aloud",
+                         "A note in the panel when Claude Code or Codex ran without TokenVoice, with what to do about it.")
+                GlassSwitch(isOn: unwrappedHint, off: p.line, edge: false) { unwrappedHint.toggle() }
             }
             Row {
                 VStack(alignment: .leading, spacing: 2) {

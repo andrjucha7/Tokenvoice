@@ -440,9 +440,12 @@ if let report {
     check(report.items.map { $0.action?.label ?? "-" } == ["Remove", "-", "Update", "Repair", "Install"], "the table's buttons")
     check(report.changed.count == 2 && report.problem == "/Users/me/.codex/hooks.json: not valid JSON; left it alone",
           "a skipped file is the problem")
+    check(report.rc == "~/.zshrc", "the install report names the rc file")
 }
 check((try? IntegrationsReport.decode(Data(#"{"items": [{"item": "pi", "state": "missing", "detected": false, "version": null, "detail": ""}]}"#.utf8)))?
         .items.first?.version == nil, "GET /integrations has only items, version may be null")
+check((try? IntegrationsReport.decode(Data(#"{"changed": [], "skipped": [], "items": []}"#.utf8)))?.rc == nil,
+      "a report without rc (an older tokenvoiced) decodes")
 
 // MARK: - S24: a reply in a language that isn't downloaded
 
@@ -482,7 +485,7 @@ final class FakeSetup: SetupClient, @unchecked Sendable {
         calls.append("install " + ids.joined(separator: ","))
         if let failInstall { throw DaemonClient.Failure.http(400, failInstall) }
         for i in items.indices where ids.contains(items[i].item) { items[i].state = .installed }
-        return IntegrationsReport(items: items)
+        return IntegrationsReport(items: items, rc: ids.contains("aliases") ? "~/.bashrc" : nil)
     }
     func uninstall(_ ids: [String]?) async throws -> IntegrationsReport {
         calls.append("uninstall " + (ids?.joined(separator: ",") ?? "*"))
@@ -662,6 +665,48 @@ do {
     check(u.page == .done && fake.calls.isEmpty, "no download, and Listen is passed over")
     check(u.codexInstalled, "Codex set up before still gets the /hooks note")
     check(!Onboarding(items: fresh, models: nil).codexInstalled, "no note without Codex")
+}
+
+do {
+    // S26: Done page: new-terminal note only after the aliases were installed.
+    let plain = "Start claude or codex in a terminal. Replies are read when they arrive."
+    func finish(_ items: [IntegrationItem], _ fake: FakeSetup, untick: String? = nil) async -> Onboarding {
+        var x = Onboarding(items: items, models: .init(state: .present))
+        x.testTicked = false
+        if let untick { x.toggle(untick) }
+        while x.page != .done { _ = await drive(&x, fake) }
+        return x
+    }
+    let fake = FakeSetup(fresh)
+    let o = await finish(fresh, fake)
+    check(fake.calls.contains { $0.hasPrefix("install ") && $0.contains("aliases") }, "setup installed the aliases")
+    check(o.sourceCommand == "source ~/.bashrc", "the command names the rc file from the report")
+    check(o.doneMessage == "Open a new Terminal window and start claude or codex there. Replies are read when they arrive.",
+          "Done says to open a new Terminal window")
+
+    let n = await finish(fresh, FakeSetup(fresh), untick: "aliases")
+    check(n.sourceCommand == nil && n.doneMessage == plain, "no aliases installed: Done reads as before")
+
+    let all = fresh.map { var i = $0; if !i.notFound { i.state = .installed }; return i }
+    let a = await finish(all, FakeSetup(all))
+    check(a.sourceCommand == nil && a.doneMessage == plain, "aliases there before setup: no note")
+    check(Onboarding(items: fresh, models: nil).doneMessage
+          == "Start claude or codex in a terminal. Replies are read once the voices are downloaded (Settings…).",
+          "the voices still to download")
+
+    // Installed, then Back and unticked: the aliases are gone, so there is nothing to source.
+    var b = Onboarding(items: fresh, models: .init(state: .present))
+    b.testTicked = false
+    let undo = FakeSetup(fresh)
+    while b.page != .shell { _ = await drive(&b, undo) }
+    _ = await drive(&b, undo)
+    check(b.sourceCommand == "source ~/.bashrc" && b.page != .shell, "the aliases went in")
+    b.back()
+    b.toggle("aliases")
+    _ = await drive(&b, undo)
+    check(undo.calls.contains("uninstall aliases"), "the aliases came out again")
+    while b.page != .done { _ = await drive(&b, undo) }
+    check(b.sourceCommand == nil && b.doneMessage == plain, "aliases removed again: no note")
 }
 
 do {
@@ -1153,6 +1198,51 @@ do {
     check(!installer("/Users/me/Applications/TokenVoice.app"), "~/Applications (the dev build)")
     check(!installer("/Users/me/.local/share/tokenvoice/release/TokenVoice.app"), "the release build folder")
     check(!installer("/Volumes/External/Applications/TokenVoice.app"), "Applications on a writable external disk")
+}
+
+// MARK: - S27: Unwrapped hint
+do {
+    if let s = try? SpeakState.decode(Data(json.utf8)) {
+        check(s.unwrapped == .init(harness: "claude", place: "terminal", cause: "old-window", rc: "~/.zshrc", at: 1700000300),
+              "the unwrapped report decodes, `where` as place")
+    } else {
+        check(false, "fixture decodes with unwrapped")
+    }
+    func u(_ cause: String, _ harness: String = "claude", _ place: String = "terminal") -> SpeakState.Unwrapped {
+        .init(harness: harness, place: place, cause: cause, rc: "~/.bash_profile", at: 0)
+    }
+    let old = UnwrappedHint(u("old-window"))
+    check(old?.action == .copy("source ~/.bash_profile"), "an old window offers `source <rc>` to copy")
+    check(old?.title == "Claude Code isn't read aloud in this window", "the title names the harness")
+    check(old?.text.contains("open before setup added the aliases") == true, "and says why")
+    check(UnwrappedHint(u("no-aliases", "codex"))?.action == .openIntegrations, "no aliases: Open Integrations")
+    check(UnwrappedHint(u("no-aliases", "codex"))?.title == "Codex isn't read aloud", "Codex by name")
+    check(UnwrappedHint(u("aliases-outdated"))?.action == .openIntegrations, "outdated aliases: Open Integrations")
+    check(UnwrappedHint(u("aliases-outdated"))?.text.contains("need an update") == true, "and says they need an update")
+    let ide = UnwrappedHint(u("ide", "claude", "ide"))
+    check(ide != nil && ide?.action == nil, "an editor extension: a hint with nothing to click")
+    check(ide?.text.contains("Start claude in a terminal") == true, "it says where it does work")
+    check(UnwrappedHint(u("something-new")) == nil, "an unknown cause shows nothing")
+
+    // The causes tokenvoiced reports (tests/test_state_contract.py checks its side against the same file).
+    let causesFile = fixture.deletingLastPathComponent().appendingPathComponent("unwrapped-causes.json")
+    let causes = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: causesFile))) ?? []
+    check(causes.count == 4, "unwrapped-causes.json readable")
+    for cause in causes {
+        check(UnwrappedHint(u(cause)) != nil, "the app has a hint for the cause \(cause)")
+    }
+
+    let report = u("old-window")
+    check(UnwrappedHint.shown(report, enabled: true, dismissed: "")?.key == "old-window/claude", "shown by default")
+    check(UnwrappedHint.shown(nil, enabled: true, dismissed: "") == nil, "nothing to say without a report")
+    check(UnwrappedHint.shown(report, enabled: false, dismissed: "") == nil, "the switch off hides it")
+    let gone = UnwrappedHint.dismissing("old-window/claude", in: "")
+    check(UnwrappedHint.shown(report, enabled: true, dismissed: gone) == nil, "dismissed, it stays away for that cause")
+    check(UnwrappedHint.shown(u("old-window", "codex"), enabled: true, dismissed: gone) != nil, "another harness still shows")
+    check(UnwrappedHint.shown(u("no-aliases"), enabled: true, dismissed: gone) != nil, "a new cause shows again")
+    let both = UnwrappedHint.dismissing("no-aliases/claude", in: gone)
+    check(both == "old-window/claude,no-aliases/claude", "dismissals add up")
+    check(UnwrappedHint.dismissing("no-aliases/claude", in: both) == both, "dismissing twice keeps one")
 }
 
 print(failures == 0 ? "ok: \(count) checks" : "\(failures) of \(count) checks failed")
